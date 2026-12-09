@@ -145,6 +145,19 @@ func (b *Broker) setOwner(id, owner string) bool {
 	return true
 }
 
+// reassignOwner moves a call to another operator (transfer). It fails when the
+// call does not exist or has ended.
+func (b *Broker) reassignOwner(id, owner string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c, ok := b.calls[id]
+	if !ok || c.Status == StatusEnded {
+		return false
+	}
+	c.Owner = &owner
+	return true
+}
+
 func (b *Broker) ownerActiveCall(owner string) string {
 	if owner == "" {
 		return ""
