@@ -25,7 +25,14 @@ type Bridge struct {
 	OnBrowserPCM func(pcm []float32)
 	// OnTerminalICE fires when the peer connection fails or closes.
 	OnTerminalICE func()
+
+	// detached silences OnTerminalICE; set when the bridge is replaced (call transfer)
+	// so closing it does not end the WhatsApp call.
+	detached atomic.Bool
 }
+
+// Detach makes this bridge's terminal ICE events ignored.
+func (b *Bridge) Detach() { b.detached.Store(true) }
 
 func NewBridge(offerSDP string, log *slog.Logger) (*Bridge, string, error) {
 	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
@@ -49,7 +56,7 @@ func NewBridge(offerSDP string, log *slog.Logger) (*Bridge, string, error) {
 	pc.OnICEConnectionStateChange(func(s webrtc.ICEConnectionState) {
 		log.Debug("browser ice state", "state", s.String())
 		if s == webrtc.ICEConnectionStateFailed || s == webrtc.ICEConnectionStateClosed {
-			if br.OnTerminalICE != nil {
+			if br.OnTerminalICE != nil && !br.detached.Load() {
 				br.OnTerminalICE()
 			}
 		}
