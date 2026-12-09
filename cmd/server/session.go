@@ -235,6 +235,7 @@ func (s *Session) setBridge(callID string, b *Bridge) {
 		return
 	}
 	if oldB != nil {
+		oldB.Detach()
 		oldB.Close()
 	}
 }
