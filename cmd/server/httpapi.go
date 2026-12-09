@@ -24,6 +24,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/webrtc", s.handleWebRTC)
 	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/accept", s.handleAccept)
 	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/reject", s.handleReject)
+	mux.HandleFunc("POST /api/sessions/{sid}/calls/{id}/transfer", s.handleTransfer)
 	mux.HandleFunc("DELETE /api/sessions/{sid}/calls/{id}", s.handleEndCall)
 	mux.HandleFunc("GET /api/sessions/{sid}/history", s.handleHistory)
 
@@ -136,6 +137,39 @@ func (s *server) handleWebRTC(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleAccept(w http.ResponseWriter, r *http.Request) {
 	if sess := s.sessionByID(w, r.PathValue("sid")); sess != nil {
 		s.doAccept(sess, w, r)
+	}
+}
+
+// doTransfer hands an active call to another operator (X-Client-Id of the caller is
+// the current owner; body.to is the new owner). The new operator then posts its own
+// WebRTC offer, which replaces the old bridge without ending the call.
+func (s *server) doTransfer(sess *Session, w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := sess.reg.get(id); !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such call"})
+		return
+	}
+	var body struct {
+		To string `json:"to"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.To) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "to required"})
+		return
+	}
+	if other := s.broker.ownerActiveCall(body.To); other != "" && other != id {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "target operator already on a call"})
+		return
+	}
+	if !s.broker.reassignOwner(id, body.To) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "call not transferable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *server) handleTransfer(w http.ResponseWriter, r *http.Request) {
+	if sess := s.sessionByID(w, r.PathValue("sid")); sess != nil {
+		s.doTransfer(sess, w, r)
 	}
 }
 
